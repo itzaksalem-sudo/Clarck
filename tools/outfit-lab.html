@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>מעבדת לבוש — קלארק (כלי פנימי)</title>
+<style>
+:root{--bg:#0f1219;--pn:#171b26;--pn2:#1e2332;--ln:#2b3246;--tx:#e9edf7;--mu:#8e99b3;--ac:#6ea8ff;--ok:#4cd08c;--wr:#ffb347;--er:#ff6b6b;--bl:#58a6ff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,"Segoe UI",Arial,sans-serif;display:flex;flex-direction:column}
+header{display:flex;gap:14px;align-items:center;padding:8px 14px;background:var(--pn);border-bottom:1px solid var(--ln)}
+header h1{font-size:16px;margin:0}
+header .st{color:var(--mu);font-size:12px;flex:1}
+header .st.err{color:var(--er)}
+main{flex:1;display:grid;grid-template-columns:330px 1fr;min-height:0}
+aside{background:var(--pn);border-inline-end:1px solid var(--ln);overflow:auto;padding:10px 12px}
+section.pane{overflow:auto;padding:12px 14px;min-width:0}
+h2{font-size:12px;color:var(--mu);margin:14px 0 6px;letter-spacing:.04em;font-weight:600}
+h2:first-child{margin-top:0}
+.grid{display:grid;gap:5px}
+.g4{grid-template-columns:repeat(4,1fr)}.g2{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:repeat(3,1fr)}
+button,select,input[type=number]{background:var(--pn2);color:var(--tx);border:1px solid var(--ln);border-radius:6px;padding:5px 7px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--ac)}
+button.on{background:#27407a;border-color:var(--ac)}
+button.pri{background:#2a5bd7;border-color:#3c6df0}
+button:disabled{opacity:.45;cursor:default}
+.items button{text-align:start;display:flex;justify-content:space-between;gap:6px}
+.items small{color:var(--mu)}
+label.ck{display:flex;gap:6px;align-items:center;padding:2px 0;cursor:pointer}
+input[type=range]{width:100%}
+nav.tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px;border-bottom:1px solid var(--ln);padding-bottom:8px}
+nav.tabs button{border-radius:6px 6px 0 0}
+.tab{display:none}.tab.on{display:block}
+.stage{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
+.panel{background:var(--pn);border:1px solid var(--ln);border-radius:8px;padding:8px 10px}
+canvas{background:#131723;border:1px solid var(--ln);border-radius:6px;max-width:100%}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th,td{border-bottom:1px solid var(--ln);padding:3px 6px;text-align:start}
+th{color:var(--mu);font-weight:600}
+.tag{display:inline-block;border-radius:4px;padding:0 6px;font-size:11px}
+.s2{background:#5a1f26;color:#ffb3b8}.s1{background:#5a4a1f;color:#ffe0a0}.s0{background:#1f4a35;color:#a8f0cd}
+pre{direction:ltr;text-align:left;background:#10141d;border:1px solid var(--ln);border-radius:6px;padding:8px;overflow:auto;font-size:11px;max-height:240px;margin:6px 0}
+.cells{display:grid;gap:6px}
+.cell{border:2px solid var(--ln);border-radius:6px;padding:2px;background:#131723;cursor:pointer;text-align:center;font-size:11px;color:var(--mu)}
+.cell canvas{border:0;display:block;margin:auto}
+.cell.b2{border-color:var(--er)}.cell.b1{border-color:var(--wr)}.cell.b0{border-color:#2f6e4f}
+.bar{height:8px;background:var(--pn2);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ac);width:0}
+.muted{color:var(--mu)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.legend span{display:inline-flex;align-items:center;gap:4px;margin-inline-end:10px;font-size:12px}
+.legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
+ol.lay{margin:4px 0;padding-inline-start:22px;font-size:12px}
+ol.lay li{margin:2px 0}
+img.thumb{max-width:100%;border-radius:6px;border:1px solid var(--ln)}
+</style>
+</head>
+<body>
+<header>
+  <h1>מעבדת לבוש — קלארק</h1>
+  <div class="st" id="st">טוען…</div>
+  <button id="bReload">טען מחדש את המשחק</button>
+  <a href="../index.html" style="color:var(--ac)">חזרה למשחק</a>
+</header>
+<main>
+<aside>
+  <h2>דמות</h2><div class="grid g4" id="chars"></div>
+  <h2>תנוחה</h2><div class="grid g2" id="poses"><button data-m="a">עמידה</button><button data-m="t">ישיבה</button></div>
+  <h2>זווית (8)</h2><div class="grid g4" id="angs"></div>
+  <h2>פריטים <small class="muted">(אחד לכל קטגוריה)</small></h2>
+  <div class="items grid" id="items"></div>
+  <div class="row"><button id="bClear">ללא פריטים</button><select id="preset"></select></div>
+  <h2>שכבות על המסך</h2>
+  <label class="ck"><input type="checkbox" id="oAnc" checked> נקודות עיגון</label>
+  <label class="ck"><input type="checkbox" id="oBox" checked> גבולות הפריטים (תיבות)</label>
+  <label class="ck"><input type="checkbox" id="oBody"> תיבת הגוף</label>
+  <label class="ck"><input type="checkbox" id="oLines"> קווי עזר (צוואר/מותן/אגן/ברכיים/קרסוליים)</label>
+  <label class="ck"><input type="checkbox" id="oGhost"> רוח רפאים של הגוף (מתחת ללבוש)</label>
+  <h2>תצוגה</h2>
+  <div class="grid g2" id="modes"><button data-v="after" class="on">אחרי (v211)</button><button data-v="before">לפני (בלי תיקוני v211)</button><button data-v="diff">הפרש</button><button data-v="both">שלושתם</button></div>
+  <h2>הגדלה</h2><input type="range" id="zoom" min="0.6" max="3" step="0.1" value="1.3">
+  <div class="legend" style="margin-top:10px"><span><i style="background:#4cd08c"></i>נמדד</span><span><i style="background:#58a6ff"></i>מההתאמה</span><span><i style="background:#ffb347"></i>מוערך</span></div>
+</aside>
+<section class="pane">
+  <nav class="tabs" id="tabs">
+    <button data-t="one" class="on">מצב בודד</button><button data-t="mat">מטריצה (16 מצבים)</button><button data-t="all">כל הדמויות</button><button data-t="full">בדיקה מלאה</button><button data-t="combo">שילובים</button><button data-t="fix">תיקונים ועריכה</button><button data-t="new">פריט חדש (דמו)</button>
+  </nav>
+
+  <div class="tab on" id="t-one">
+    <div class="stage"><div id="stageBox"></div>
+      <div style="flex:1;min-width:320px">
+        <div class="panel"><b>בעיות במצב הנוכחי</b><div id="issues" class="muted">—</div><div class="row"><button id="bScan">סריקת פיקסלים למצב</button></div></div>
+        <div class="panel" style="margin-top:10px"><b>סדר שכבות (מלמטה למעלה)</b><ol class="lay" id="layers"></ol></div>
+        <div class="panel" style="margin-top:10px"><b>נקודות עיגון</b><div id="ancTbl"></div></div>
+        <div class="panel" style="margin-top:10px"><b>תיבות הפריטים (כפי שהמנוע קורא אותן)</b><pre id="boxes"></pre></div>
+      </div></div>
+  </div>
+
+  <div class="tab" id="t-mat">
+    <div class="row"><button class="pri" id="bMat">בנה מטריצה לדמות ולפריטים הנוכחיים</button><label class="ck"><input type="checkbox" id="matPix"> כולל סריקת פיקסלים (איטי)</label><span class="muted" id="matSt"></span></div>
+    <div class="cells" id="matCells" style="grid-template-columns:repeat(8,minmax(0,1fr));direction:ltr"></div>
+  </div>
+
+  <div class="tab" id="t-all">
+    <div class="row"><button class="pri" id="bAll">צלם את כל 8 הדמויות × 8 הזוויות (התנוחה והפריטים הנוכחיים)</button><button id="bAllDl" disabled>הורד PNG</button><span class="muted" id="allSt"></span></div>
+    <div id="allBox"></div>
+  </div>
+
+  <div class="tab" id="t-full">
+    <div class="panel"><b>בדיקה גאומטרית (מיידית)</b> — כל הפריטים × 8 דמויות × 16 מצבים מול העוגנים
+      <div class="row"><button class="pri" id="bGeo">הרץ</button><span id="geoSt" class="muted"></span></div><div id="geoOut"></div></div>
+    <div class="panel" style="margin-top:10px"><b>בדיקת פיקסלים (איטית)</b> — מול תמונת הדמות הערומה: חיתוך בקצה, חלקים צפים, זרוע מכוסה, עור בתוך בגד
+      <div class="row"><select id="pxItems" multiple size="7" style="min-width:210px"></select>
+        <div><label class="ck"><input type="checkbox" id="pxA" checked> עמידה</label><label class="ck"><input type="checkbox" id="pxT" checked> ישיבה</label>
+        <button class="pri" id="bPx">הרץ</button> <button id="bPxStop" disabled>עצור</button></div></div>
+      <div class="bar"><i id="pxBar"></i></div><div id="pxSt" class="muted"></div><div id="pxOut"></div></div>
+  </div>
+
+  <div class="tab" id="t-combo">
+    <div class="panel"><b>שילובי לבוש מלאים</b> — כל שילוב × 8 דמויות × 16 מצבים (תמונה קיימת, חיתוך בקצה, חלקים צפים) + גיליון מצולם
+      <div class="row"><select id="cbSel"></select><button class="pri" id="bCb">הרץ שילוב</button><button id="bCbAll">הרץ את כולם</button><button id="bCbStop" disabled>עצור</button></div>
+      <div class="bar"><i id="cbBar"></i></div><div id="cbSt" class="muted"></div><div id="cbOut"></div></div>
+  </div>
+
+  <div class="tab" id="t-fix">
+    <div class="panel"><b>תיקוני v211 (OUTD.fix)</b> — כבו/הדליקו כדי לראות לפני/אחרי
+      <table id="fixTbl"></table></div>
+    <div class="panel" style="margin-top:10px"><b>לפני / אחרי של כל תיקון</b><div class="row"><button class="pri" id="bFixImg">צור תמונות</button></div><div id="fixImgs" class="row"></div></div>
+    <div class="panel" style="margin-top:10px"><b>עורך תיבה (למצב הנוכחי והפריט הראשון שנבחר)</b>
+      <div class="row"><span id="edWho" class="muted">בחרו פריט</span></div>
+      <div class="row">x <input type="number" id="ex" style="width:80px"> y <input type="number" id="ey" style="width:80px"> w <input type="number" id="ew" style="width:80px"> h <input type="number" id="eh" style="width:80px">
+      <button id="bEd" class="pri">החל</button> <button id="bEdCopy">צור שורת תיקון</button></div>
+      <pre id="edOut">—</pre></div>
+  </div>
+
+  <div class="tab" id="t-new">
+    <div class="panel"><b>הוספת פריט חדש בלי תיבות ידניות</b> — OUTFIT.reg: התיבות מחושבות מפריט הייחוס של הקטגוריה ומהעוגנים
+      <div class="row"><button class="pri" id="bDemoShirt">רשום "חולצה ארוכה (דמו)"</button><button class="pri" id="bDemoPack">רשום "תיק גב (דמו)" – מאחורי הגוף מלפנים</button></div>
+      <div class="muted">הפריט מופיע ברשימת הפריטים. החולצה משתמשת באיור של חולצת הפטיש עם הגדרה: ייחוס=חולצת הפטיש, גובה ×1.12. התיק מצויר ב-canvas: קצוותיו נקבעים מהעוגנים (כתפיים, צוואר, אגן), סדר השכבות שלו: מאחורי הגוף בזוויות קדמיות ובצדדים, מלפני הגוף מאחור, והוא לא נבדק מול טווחי הגלימות (nb).</div>
+      <pre id="newOut">—</pre></div>
+  </div>
+</section>
+</main>
+<script src="outfit-lab.js"></script>
+</body>
+</html>
