@@ -7,7 +7,9 @@
 v216: HIGH RESOLUTION.  The scene is 1774x887 but it is shown 1.5-3.3 times bigger on big and on retina screens, so a layer that is
 drawn in scene pixels is soft there.  Every layer is now drawn in more pixels than the scene has, from the biggest source there is:
   creatures   x3  from the COMPLETED creatures (09_completed_creatures, ~1100 px) registered onto the scene (SIFT + a small search)
-  decorations x3  from 11_large_decorations (1000-1300 px), registered onto the corner decorations of the scene (one layer per corner)
+  decorations x3  from 11_large_decorations (1000-1300 px), registered onto the corner decorations of the scene (one layer per corner).
+                  v217: each monument is also PLACED where it sits in the original picture, relative to the table of the layers (a fit of
+                  position, rotation and size against the original picture: they were 1-8 px off, the ice one was 7% too big)
   lips, title x3  (only the scene-size source exists: a good resampling, no new detail).  The title is also cleaned (a ring of broken pixels
                   between its letters and their outline showed the lawn as green dots) and gets a smooth outline (its outer edge is cut in
                   hard steps that would show as a staircase when it is drawn bigger)
@@ -24,7 +26,7 @@ What is built (bottom to top, the same order the screen is stacked in index.html
           row above (the head of a creature in the middle row is in front of the lip of the hole above it)
 (the hammer is the game's own hammer sprite, see cgBuild in index.html)
 Prints a JSON with the file names, sizes and the placement of each layer."""
-import sys, os, csv, json, hashlib, io
+import sys, os, csv, json, hashlib, io, itertools
 import numpy as np, cv2
 from PIL import Image
 from scipy import ndimage as ndi
@@ -147,6 +149,22 @@ def place_hi(Wh, x0, y0, s):
     xs, ys = max(0, x0), max(0, y0); xe, ye = min(W, x0 + Wh.shape[1] // s), min(H, y0 + Wh.shape[0] // s)
     cv[ys * s:ye * s, xs * s:xe * s] = Wh[(ys - y0) * s:(ye - y0) * s, (xs - x0) * s:(xe - x0) * s]
     return cv
+def render_hi_scene(S, MM, s0, off, Ap, s):
+    """the large picture S drawn s times bigger straight into the scene, with the registration MM (S pre-scaled by s0 -> the frame of the small
+    component + PAD), the frame offset off (frame -> scene) and a similarity Ap of the scene (scene -> scene).  Returns the hi-res window and its
+    scene origin (premultiplied alpha: no colour leaks at the edges)."""
+    Sd = cv2.resize(prem(S), None, fx=s0 * s, fy=s0 * s, interpolation=cv2.INTER_AREA); h, w = Sd.shape[:2]
+    D = np.diag([s, s, 1.]); M3 = np.vstack([MM, [0, 0, 1]]); O3 = np.array([[1, 0, off[0]], [0, 1, off[1]], [0, 0, 1.]]); A3 = np.vstack([Ap, [0, 0, 1]])
+    Hm = D @ A3 @ O3 @ M3 @ np.linalg.inv(D)
+    q = (Hm @ np.array([[0, 0, 1], [w, 0, 1], [0, h, 1], [w, h, 1.]]).T)[:2] / s
+    x0, y0 = int(np.floor(q[0].min())) - 1, int(np.floor(q[1].min())) - 1; x1, y1 = int(np.ceil(q[0].max())) + 1, int(np.ceil(q[1].max())) + 1
+    Hw = np.array([[1, 0, -x0 * s], [0, 1, -y0 * s], [0, 0, 1.]]) @ Hm
+    return unprem(cv2.warpAffine(Sd, Hw[:2], ((x1 - x0) * s, (y1 - y0) * s), flags=cv2.INTER_CUBIC, borderValue=(0, 0, 0, 0))), (x0, y0)
+def tight_win(win, org, s):
+    """the tight crop of a hi-res window whose origin is the scene pixel org: the crop is on whole scene pixels, so the box stays in scene units"""
+    ys, xs = np.nonzero(win[:, :, 3] > 0); assert len(xs)
+    bx0, by0 = int(xs.min()) // s, int(ys.min()) // s; bx1, by1 = -(-int(xs.max() + 1) // s), -(-int(ys.max() + 1) // s)
+    return Image.fromarray(win[by0 * s:by1 * s, bx0 * s:bx1 * s]), (org[0] + bx0, org[1] + by0, org[0] + bx1, org[1] + by1)
 def tight_hi(cv, s, thr=0):
     ys, xs = np.nonzero(cv[:, :, 3] > thr); assert len(xs)
     x0, y0 = int(xs.min()) // s, int(ys.min()) // s; x1, y1 = -(-int(xs.max() + 1) // s), -(-int(ys.max() + 1) // s)
@@ -196,15 +214,63 @@ for n, k in (('water', 'ice'), ('fire', 'fire'), ('earth', 'earth'), ('air', 'ai
 
 # ------------------------------------------------------------------ decorations: the large pictures registered onto the small ones of the scene
 # one layer per corner (each tight: a layer over the whole scene would hold 4 million empty pixels in memory)
+DEC = (('water', 'ice'), ('fire', 'fire'), ('earth', 'earth'), ('air', 'air'))
+def amask(f):                                   # the alpha of a component, placed in the scene
+    x, y, w, h = P(f); m = np.zeros((H, W), bool); m[y:y + h, x:x + w] = A(f)[:, :, 3] > 128; return m
+def gblur(a): return cv2.GaussianBlur(cv2.cvtColor(np.clip(a, 0, 255).astype(np.uint8), cv2.COLOR_RGB2GRAY), (0, 0), 1.2).astype(np.float32)
+def sim(c, p):                                  # similarity (dx, dy, rotation in degrees, scale) about the point c: c goes to c + (dx, dy)
+    dx, dy, th, s_ = p; t = np.radians(th); R = s_ * np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+    return np.hstack([R, (np.array(c) + np.array([dx, dy]) - R @ np.array(c))[:, None]]).astype(np.float32)
+# --- where the monuments sit in the ORIGINAL picture.  The scene without them (lawn + table + holes) and the original picture, compared
+lawn_f = np.asarray(lawn).astype(np.float32); ba = back[:, :, 3:4].astype(np.float32) / 255.
+bgc = lawn_f * (1 - ba) + back[:, :, :3].astype(np.float32) * ba
+flat_f = flat.astype(np.float32)
+ign = np.zeros((H, W), bool)                    # what the original shows but the layers draw differently: creatures, title, its own hammer
+for f in ['05_creatures/creature_%s.png' % n for n in ('water', 'fire', 'earth', 'air')] + ['03_title/title.png', '06_hammer/hammer.png']: ign |= amask(f)
+ign = cv2.dilate(ign.astype(np.uint8), np.ones((9, 9), np.uint8)).astype(bool)
+dec_near = np.zeros((H, W), bool)
+for e, _ in DEC: dec_near |= cv2.dilate(amask('07_corner_decorations/decoration_%s.png' % e).astype(np.uint8), np.ones((17, 17), np.uint8)).astype(bool)
+# the user's table is not exactly where the table of the original picture is (up to ~4 px at the corners) and the monuments sit ON the table, so the
+# original picture is first aligned to the table of the layers (ECC, affine, on pixels of the table that no monument covers)
+tm = np.zeros((H, W), np.uint8); tm[ty:ty + th, tx:tx + tw] = A('02_table/table_empty.png')[:, :, 3] > 240
+tm = cv2.erode(tm, np.ones((9, 9), np.uint8)).astype(bool) & ~ign & ~dec_near
+Wt = np.eye(2, 3, dtype=np.float32)
+cc_t, Wt = cv2.findTransformECC(gblur(flat_f), gblur(bgc), Wt, cv2.MOTION_AFFINE, (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 300, 1e-6), tm.astype(np.uint8) * 255, 5)
+flat_t = cv2.warpAffine(flat_f, Wt, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+res['info']['table_vs_original'] = {'ecc': round(float(cc_t), 4), 'matrix': [[round(float(v), 5) for v in r] for r in Wt]}
+def fit_monument(f):
+    """the similarity (dx, dy, rotation, scale) about the centre of the user's small monument that makes the scene (lawn + table + holes + the monument)
+    look most like the original picture around it: a coarse search, then Nelder-Mead; the cost is the mean absolute colour difference (cut at 60)"""
+    x, y, w, h = P(f); comp = A(f).astype(np.float32); pad = 40
+    X0, Y0, X1, Y1 = max(0, x - pad), max(0, y - pad), min(W, x + w + pad), min(H, y + h + pad)
+    cv = np.zeros((Y1 - Y0, X1 - X0, 4), np.float32); cv[y - Y0:y - Y0 + h, x - X0:x - X0 + w] = comp; cv[:, :, :3] *= cv[:, :, 3:4] / 255.
+    c = (x - X0 + w / 2., y - Y0 + h / 2.); b = bgc[Y0:Y1, X0:X1]; fl = flat_t[Y0:Y1, X0:X1]
+    reg = cv2.dilate((cv[:, :, 3] > 10).astype(np.uint8), np.ones((25, 25), np.uint8)).astype(bool) & ~ign[Y0:Y1, X0:X1]
+    def cost(p):
+        wp = cv2.warpAffine(cv, sim(c, p), (cv.shape[1], cv.shape[0]), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0, 0)); a = wp[:, :, 3:4] / 255.
+        return float(np.minimum(np.abs(wp[:, :, :3] + b * (1 - a) - fl).mean(axis=2), 60)[reg].mean())
+    c0 = cost((0, 0, 0, 1.0)); best = (c0, (0., 0., 0., 1.0))
+    for dx, dy in itertools.product(range(-12, 13, 3), range(-12, 13, 3)):
+        for s_ in (.92, .94, .96, .98, 1., 1.02, 1.04, 1.06, 1.08, 1.10):
+            for th_ in (-6, -3, 0, 3, 6):
+                v = cost((dx, dy, th_, s_))
+                if v < best[0]: best = (v, (dx, dy, th_, s_))
+    q = list(best[1])
+    r = minimize(cost, q, method='Nelder-Mead', options={'xatol': .02, 'fatol': .0005, 'maxiter': 400,
+                 'initial_simplex': [q, [q[0] + 1, q[1], q[2], q[3]], [q[0], q[1] + 1, q[2], q[3]], [q[0], q[1], q[2] + 1, q[3]], [q[0], q[1], q[2], q[3] + .02]]})
+    p = tuple(float(v) for v in r.x)
+    if not (r.fun < c0 and abs(p[0]) <= 14 and abs(p[1]) <= 14 and abs(p[2]) <= 6.5 and .9 <= p[3] <= 1.1): p = (0., 0., 0., 1.0); r.fun = c0   # (no better, or out of reason: leave it)
+    return p, c0, float(r.fun)
 deco_layers = {}
-for e, k in (('water', 'ice'), ('fire', 'fire'), ('earth', 'earth'), ('air', 'air')):
+for e, k in DEC:
     f = '07_corner_decorations/decoration_%s.png' % e; x, y, w, h = P(f)
     T = A(f); S = np.asarray(Image.open(C + '/11_large_decorations/decoration_%s.png' % e).convert('RGBA'))
     Wp, c0, c1, ninl, MM, s0, size = register(T, S)
-    Wh = render_hi(S, MM, s0, size, SD)
-    cvd = place_hi(Wh, x - PAD, y - PAD, SD)
-    deco_layers[k] = tight_hi(cvd, SD)
-    res['info']['deco_' + k] = {'registration_inliers': ninl, 'diff_before': round(float(c0), 2), 'diff_after': round(float(c1), 2), 'px': list(deco_layers[k][0].size)}
+    p, cost0, cost1 = fit_monument(f)
+    win, org = render_hi_scene(S, MM, s0, (x - PAD, y - PAD), sim((x + w / 2., y + h / 2.), p), SD)
+    deco_layers[k] = tight_win(win, org, SD)
+    res['info']['deco_' + k] = {'registration_inliers': ninl, 'diff_before': round(float(c0), 2), 'diff_after': round(float(c1), 2), 'px': list(deco_layers[k][0].size),
+                                'placed': {'dx': round(p[0], 2), 'dy': round(p[1], 2), 'rotation_deg': round(p[2], 2), 'scale': round(p[3], 3), 'cost_before': round(cost0, 2), 'cost_after': round(cost1, 2)}}
 
 # ------------------------------------------------------------------ the title
 def clean_title(a):
